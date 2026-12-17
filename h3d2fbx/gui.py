@@ -5,7 +5,7 @@ import traceback
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, QObject, Signal, QRunnable, QThreadPool
-from PySide6.QtGui import QPainter, QPainterPath, QPen, QColor, QFont, QPolygonF, QLinearGradient
+from PySide6.QtGui import QPainter, QPen, QColor, QFont, QPolygonF
 from PySide6.QtWidgets import (
     QApplication, QWidget, QMainWindow, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QComboBox, QCheckBox, QDoubleSpinBox, QPushButton, QFileDialog, QListWidget,
@@ -16,7 +16,6 @@ from . import __version__
 from .conventions import (InputConvention, OutputConvention, PRESETS_IN, AXES, UNITS,
                           guess_input_convention)
 from .convert import Job, run, source_joints
-from .figure import figure_parts, NECK_PART
 from .loader import load_motion
 from .loop import match_costs, suggest_loops, make_loop
 from .rotmath import EULER_ORDERS
@@ -43,7 +42,7 @@ C = {
     "field_hi": "#2a2b30", "text": "#ece7df", "muted": "#8f8b84", "faint": "#5f5c57",
     "gold": "#c8a96a", "gold_hi": "#d8bc85", "gold_ink": "#16130d", "select": "#4a3f2b",
     "grid": "#24262b", "left": "#82a6d2", "right": "#d08b7e", "spine": "#e4ded4",
-    "axis_fwd": "#8dbb92", "clay": "#b3ada4", "clay_left": "#8f9fb5", "clay_right": "#bba394", "axis_left": "#c99a6b", "axis_up": "#7f9cc4", "good": "#a7caa9",
+    "axis_fwd": "#8dbb92", "axis_left": "#c99a6b", "axis_up": "#7f9cc4", "good": "#a7caa9",
 }
 
 
@@ -69,11 +68,6 @@ class Preview(QWidget):
         self.timer.timeout.connect(self._tick)
         self.on_frame = None
         self.drop_hint = False
-        self.style = "figure"          # or "skeleton"
-
-    def set_style(self, style):
-        self.style = style
-        self.update()
 
     def set_drop_hint(self, on):
         self.drop_hint = on
@@ -130,69 +124,6 @@ class Preview(QWidget):
         y = cp * p[..., 1] - sp * z
         return np.stack([center[0] + x * scale, center[1] - y * scale], -1)
 
-    def _depth(self, p):
-        """Distance toward the viewer (bigger is nearer)."""
-        cy, sy = np.cos(self.yaw), np.sin(self.yaw)
-        cp, sp = np.cos(self.pitch), np.sin(self.pitch)
-        z = sy * p[..., 0] + cy * p[..., 2]
-        return sp * p[..., 1] + cp * z
-
-    def _draw_figure(self, qp, joints, center, scale):
-        height = float(np.ptp(self.joints[0][:, 1]))
-        parts = figure_parts(joints, height)
-        # soft contact shadow on the floor under the pelvis
-        ring = np.linspace(0, 2 * np.pi, 40)
-        floor = np.stack([joints[0, 0] + 0.32 * np.cos(ring), np.zeros_like(ring),
-                          joints[0, 2] + 0.22 * np.sin(ring)], -1)
-        qp.setPen(Qt.NoPen)
-        qp.setBrush(QColor(0, 0, 0, 70))
-        qp.drawPolygon(QPolygonF([QPointF(*q) for q in self._project(floor, center, scale)]))
-        base = {0: QColor(C["clay"]), 1: QColor(C["clay_left"]), 2: QColor(C["clay_right"])}
-        light = np.array([-0.45, -0.9])
-        keys = [float(self._depth((c[0] + c[1]) / 2)) for c in parts]
-        # the head group (jaw, skull, nose: the last three parts) is drawn as
-        # one piece; the nose goes on top unless it is clearly on the far side
-        head = keys[-2]
-        keys[-3] = head - 1e-4
-        keys[NECK_PART] = min(keys[NECK_PART], head - 3e-4)
-        keys[-1] = head + 1e-4 if keys[-1] > head - parts[-2][2] * 0.4 else head - 2e-4
-        order = [parts[i] for i in np.argsort(keys, kind="stable")]
-        for a, b, ra, rb, side in order:
-            (pa, pb) = self._project(np.stack([a, b]), center, scale)
-            ra, rb = ra * scale, rb * scale
-            d = pb - pa
-            ln = float(np.hypot(*d))
-            n = np.array([-d[1], d[0]]) / ln if ln > 1e-6 else light.copy()
-            if n @ light < 0:
-                n = -n
-            # two end circles and the cone between them, drawn as separate
-            # shapes so no winding direction can cut holes where they overlap
-            shapes = [QPainterPath()]
-            shapes[0].addEllipse(QPointF(*pa), ra, ra)
-            if ln > 1e-6:
-                end = QPainterPath()
-                end.addEllipse(QPointF(*pb), rb, rb)
-                cone = QPainterPath()
-                cone.addPolygon(QPolygonF([QPointF(*(pa + n * ra)), QPointF(*(pb + n * rb)),
-                                           QPointF(*(pb - n * rb)), QPointF(*(pa - n * ra))]))
-                cone.closeSubpath()
-                shapes += [end, cone]
-            mid, r = (pa + pb) / 2, max(ra, rb)
-            g = QLinearGradient(QPointF(*(mid + n * r)), QPointF(*(mid - n * r)))
-            col = base[side]
-            g.setColorAt(0.0, col.lighter(122))
-            g.setColorAt(0.4, col)
-            g.setColorAt(1.0, col.darker(175))
-            # a thin dark rim first, then the fill on top hides its inner arcs
-            qp.setBrush(Qt.NoBrush)
-            qp.setPen(QPen(QColor(8, 8, 10, 140), 1.6))
-            for shape in shapes:
-                qp.drawPath(shape)
-            qp.setPen(Qt.NoPen)
-            qp.setBrush(g)
-            for shape in shapes:
-                qp.drawPath(shape)
-
     def paintEvent(self, _):
         qp = QPainter(self)
         qp.setRenderHint(QPainter.Antialiasing)
@@ -243,13 +174,6 @@ class Preview(QWidget):
             qp.drawLine(QPointF(*o), QPointF(*e))
             qp.drawText(QPointF(*e) + QPointF(4, -4), lab)
         pts = self._project(J[self.frame] - root, center, scale)
-        if self.style == "figure":
-            self._draw_figure(qp, J[self.frame] - root, center, scale)
-            qp.setPen(QColor(C["muted"]))
-            qp.drawText(16, 26, f"Frame {self.frame + 1} of {len(J)}")
-            qp.drawText(16, h - 16, "Blue-grey limbs are the left side. At frame 1 the figure should "
-                                    "stand and face the green arrow. Drag to orbit.")
-            return
         for j in range(1, len(PARENTS)):
             col = QColor(C["left"]) if j in LEFT_JOINTS else (
                 QColor(C["right"]) if j in RIGHT_JOINTS else QColor(C["spine"]))
@@ -438,13 +362,8 @@ class MainWindow(QMainWindow):
         self.slider.valueChanged.connect(self._slider_moved)
         self.preview.on_frame = lambda f: (self.slider.blockSignals(True), self.slider.setValue(f),
                                            self.slider.blockSignals(False))
-        self.view_combo = QComboBox()
-        self.view_combo.addItems(["Figure", "Skeleton"])
-        self.view_combo.setToolTip("Show the motion on a simple body or as a stick skeleton")
-        self.view_combo.currentTextChanged.connect(lambda t: self.preview.set_style(t.lower()))
         pr.addWidget(self.play_btn)
         pr.addWidget(self.slider, 1)
-        pr.addWidget(self.view_combo)
         work.addLayout(pr)
         self.info = QLabel("")
         self.info.setObjectName("muted")

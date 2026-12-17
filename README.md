@@ -49,9 +49,7 @@ facing axis, handedness, unit, frame rate and swapped left/right labels. The
 "facing" from the direction the feet point, and handedness from which side the
 labelled left hip is on. The preview always shows the result in the converter's
 working frame. The figure should stand up, face the green arrow, and have its
-blue (left) limbs on its left. The menu next to the time slider switches between
-a simple mannequin (made of capsules sized from the skeleton, no body model) and
-a stick skeleton.
+blue (left) limbs on its left.
 
 **Rotations.** The 263-vector's 6D rotation block is not used. It only encodes
 swing (it is derived from positions with a shortest-arc solve), so it holds no

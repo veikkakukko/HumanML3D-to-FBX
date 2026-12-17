@@ -5,4 +5,4 @@ Everything in this package is original code. It depends only on NumPy
 No SMPL model data, no Autodesk FBX SDK and no third-party converter code
 is used.
 """
-__version__ = "0.3.0"
+__version__ = "0.3.1"
