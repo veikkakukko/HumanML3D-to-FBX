@@ -34,6 +34,23 @@ OUT_PRESETS = {
 
 
 # --------------------------------------------------------------- preview --
+
+# Colours: a warm near-black ground, ivory text and one champagne gold, used
+# for the head marker, the loop end and the Export button.
+C = {
+    "bg": "#0e0f11", "stage": "#141518", "panel": "#18191c", "field": "#222327",
+    "field_hi": "#2a2b30", "text": "#ece7df", "muted": "#8f8b84", "faint": "#5f5c57",
+    "gold": "#c8a96a", "gold_hi": "#d8bc85", "gold_ink": "#16130d", "select": "#4a3f2b",
+    "grid": "#24262b", "left": "#82a6d2", "right": "#d08b7e", "spine": "#e4ded4",
+    "axis_fwd": "#8dbb92", "axis_left": "#c99a6b", "axis_up": "#7f9cc4", "good": "#a7caa9",
+}
+
+
+def _mix(a, b, t):
+    a, b = QColor(a), QColor(b)
+    return QColor(int(a.red() + (b.red() - a.red()) * t), int(a.green() + (b.green() - a.green()) * t),
+                  int(a.blue() + (b.blue() - a.blue()) * t))
+
 class Preview(QWidget):
     """Orthographic stick-figure viewer of the motion in the canonical frame
     (after the input convention is applied). Drag to orbit."""
@@ -110,21 +127,27 @@ class Preview(QWidget):
     def paintEvent(self, _):
         qp = QPainter(self)
         qp.setRenderHint(QPainter.Antialiasing)
-        qp.fillRect(self.rect(), QColor(17, 19, 22))
+        qp.fillRect(self.rect(), QColor(C["bg"]))
+        qp.setPen(Qt.NoPen)
+        qp.setBrush(QColor(C["stage"]))
+        qp.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        qp.setBrush(Qt.NoBrush)
         w, h = self.width(), self.height()
         if self.drop_hint:
-            qp.setPen(QPen(QColor(240, 179, 74), 2, Qt.DashLine))
-            qp.drawRoundedRect(QRectF(self.rect()).adjusted(6, 6, -6, -6), 10, 10)
+            qp.setPen(QPen(QColor(C["gold"]), 1.5, Qt.DashLine))
+            qp.drawRoundedRect(QRectF(self.rect()).adjusted(8, 8, -8, -8), 10, 10)
         if self.joints is None:
-            qp.setPen(QColor(200, 203, 210))
+            qp.setPen(QColor(C["text"]))
             f = qp.font()
-            f.setPointSizeF(f.pointSizeF() * 1.35)
+            f.setPointSizeF(f.pointSizeF() * 1.45)
+            f.setWeight(QFont.Light)
             qp.setFont(f)
             qp.drawText(self.rect().adjusted(0, -24, 0, -24), Qt.AlignCenter,
                         "Drop a .npy or .npz motion file anywhere in this window")
-            f.setPointSizeF(f.pointSizeF() / 1.35)
+            f.setPointSizeF(f.pointSizeF() / 1.45)
+            f.setWeight(QFont.Normal)
             qp.setFont(f)
-            qp.setPen(QColor(140, 146, 156))
+            qp.setPen(QColor(C["muted"]))
             qp.drawText(self.rect().adjusted(0, 24, 0, 24), Qt.AlignCenter,
                         "HumanML3D joints, 263-dim features or MDM results")
             return
@@ -134,7 +157,7 @@ class Preview(QWidget):
         scale = 0.7 * min(w, h) / height
         center = (w / 2, h * 0.82)
         # floor grid around the character
-        qp.setPen(QPen(QColor(60, 64, 74), 1))
+        qp.setPen(QPen(QColor(C["grid"]), 1))
         g = np.arange(-2, 2.01, 0.5)
         for v in g:
             a = self._project(np.array([[v, 0, -2], [v, 0, 2]]), center, scale)
@@ -143,25 +166,25 @@ class Preview(QWidget):
             qp.drawLine(QPointF(*b[0]), QPointF(*b[1]))
         # world axes: +Z forward (green arrow), +X (character left) (orange)
         o = self._project(np.zeros(3), center, scale)
-        for vec, col, lab in (((0, 0, 0.6), QColor(90, 200, 120), "+Z fwd"),
-                              ((0.6, 0, 0), QColor(230, 150, 60), "+X left"),
-                              ((0, 0.6, 0), QColor(120, 160, 240), "+Y up")):
+        for vec, col, lab in (((0, 0, 0.6), QColor(C["axis_fwd"]), "+Z fwd"),
+                              ((0.6, 0, 0), QColor(C["axis_left"]), "+X left"),
+                              ((0, 0.6, 0), QColor(C["axis_up"]), "+Y up")):
             e = self._project(np.array(vec, float), center, scale)
-            qp.setPen(QPen(col, 2))
+            qp.setPen(QPen(col, 1.5))
             qp.drawLine(QPointF(*o), QPointF(*e))
             qp.drawText(QPointF(*e) + QPointF(4, -4), lab)
         pts = self._project(J[self.frame] - root, center, scale)
         for j in range(1, len(PARENTS)):
-            col = QColor(90, 170, 255) if j in LEFT_JOINTS else (
-                QColor(255, 110, 110) if j in RIGHT_JOINTS else QColor(235, 235, 235))
-            qp.setPen(QPen(col, 4, Qt.SolidLine, Qt.RoundCap))
+            col = QColor(C["left"]) if j in LEFT_JOINTS else (
+                QColor(C["right"]) if j in RIGHT_JOINTS else QColor(C["spine"]))
+            qp.setPen(QPen(col, 3.5, Qt.SolidLine, Qt.RoundCap))
             qp.drawLine(QPointF(*pts[PARENTS[j]]), QPointF(*pts[j]))
-        qp.setBrush(QColor(255, 220, 90))
+        qp.setBrush(QColor(C["gold"]))
         qp.setPen(Qt.NoPen)
-        qp.drawEllipse(QPointF(*pts[15]), 7, 7)
-        qp.setPen(QColor(160, 166, 176))
-        qp.drawText(12, 22, f"Frame {self.frame + 1} of {len(J)}")
-        qp.drawText(12, h - 12, "Blue is the left side. At frame 1 the figure should stand and face the green arrow. Drag to orbit.")
+        qp.drawEllipse(QPointF(*pts[15]), 6.5, 6.5)
+        qp.setPen(QColor(C["muted"]))
+        qp.drawText(16, 26, f"Frame {self.frame + 1} of {len(J)}")
+        qp.drawText(16, h - 16, "Blue is the left side. At frame 1 the figure should stand and face the green arrow. Drag to orbit.")
 
 
 
@@ -196,7 +219,7 @@ class MatchStrip(QWidget):
 
     def paintEvent(self, _):
         qp = QPainter(self)
-        qp.fillRect(self.rect(), QColor(34, 37, 43))
+        qp.fillRect(self.rect(), QColor(C["field"]))
         if self.costs is None:
             return
         row = self.costs[self.start]
@@ -205,12 +228,12 @@ class MatchStrip(QWidget):
         w = self.width() / n
         for j in range(n):
             t = 1.0 - float(np.clip((row[j] - lo) / (hi - lo), 0, 1)) ** 0.6   # 1 = good match
-            col = QColor(int(44 + 46 * t), int(48 + 150 * t), int(56 + 64 * t))
+            col = _mix(C["field"], C["good"], t)
             if not (self.start <= j <= self.end):
                 col = col.darker(220)
             qp.fillRect(QRectF(j * w, 0, w + 1, self.height()), col)
-        for f, colr in ((self.start, QColor(232, 233, 236)), (self.end, QColor(240, 179, 74))):
-            qp.setPen(QPen(colr, 3))
+        for f, colr in ((self.start, QColor(C["text"])), (self.end, QColor(C["gold"]))):
+            qp.setPen(QPen(colr, 2))
             x = self._x(f, n)
             qp.drawLine(QPointF(x, 0), QPointF(x, self.height()))
 
@@ -291,9 +314,9 @@ class MainWindow(QMainWindow):
         root.setObjectName("root")
         self.setCentralWidget(root)
         grid = QGridLayout(root)
-        grid.setContentsMargins(16, 12, 16, 12)
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(10)
+        grid.setContentsMargins(24, 16, 24, 16)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(12)
         grid.setColumnStretch(0, 5)
         grid.setColumnStretch(1, 2)
 
@@ -353,7 +376,7 @@ class MainWindow(QMainWindow):
         panel = QFrame()
         panel.setObjectName("panel")
         pl = QVBoxLayout(panel)
-        pl.setContentsMargins(10, 8, 10, 8)
+        pl.setContentsMargins(18, 6, 14, 12)
         pl.setSpacing(6)
         pl.addWidget(self._input_box())
         pl.addWidget(self._output_box())
@@ -375,7 +398,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.convert_btn = QPushButton("Export FBX")
         self.convert_btn.setObjectName("primary")
-        self.convert_btn.setMinimumHeight(38)
+        self.convert_btn.setMinimumHeight(40)
         self.convert_btn.clicked.connect(self.convert_selected)
         self.convert_all_btn = QPushButton("Export all files")
         self.convert_all_btn.clicked.connect(self.convert_all)
@@ -925,40 +948,47 @@ class MainWindow(QMainWindow):
 # Colours come from the preview itself: its charcoal ground, the blue/red
 # limbs and the amber head, which is used once, for the main command.
 THEME = """
-QWidget { color: #e8e9ec; font-size: 13px; }
-QMainWindow, #root { background: #17191d; }
-#title { font-size: 19px; font-weight: 600; letter-spacing: -0.3px; }
-#muted, #state { color: #9aa1ac; }
-#panel { background: #22252b; border-radius: 10px; }
-#panelScroll, #panelScroll > QWidget > QWidget { background: transparent; }
+QWidget { color: @text@; font-size: 13px; }
+QMainWindow, #root { background: @bg@; }
+#title { font-size: 22px; font-weight: 300; letter-spacing: 0.2px; color: @text@; }
+#muted, #state { color: @muted@; }
+#panel { background: @panel@; border-radius: 14px; }
+#panelScroll, #panelScroll > QWidget > QWidget { background: transparent; border: none; }
 QFrame#sectionBody { background: transparent; border: none; }
-QToolButton#sectionHead { border: none; color: #e8e9ec; font-weight: 600; padding: 6px 2px; text-align: left; }
+QToolButton#sectionHead { background: transparent; border: none; color: @muted@; font-weight: 500;
+    font-size: 13px; letter-spacing: 0.3px; padding: 10px 0 6px 0; text-align: left; }
+QToolButton#sectionHead:hover { color: @text@; background: transparent; }
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {
-    background: #1a1c21; border: 1px solid #343842; border-radius: 6px; padding: 3px 6px;
-    selection-background-color: #3a5f8f; }
-QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: #5b8fd6; }
-QComboBox QAbstractItemView { background: #1f2227; border: 1px solid #343842; }
-QPushButton, QToolButton { background: #2c3038; border: 1px solid #3a3f49; border-radius: 6px; padding: 5px 12px; }
-QPushButton:hover, QToolButton:hover { background: #343944; }
-QPushButton:checked { background: #343944; }
-QPushButton#primary { background: #f0b34a; color: #1b1a17; border: none; font-weight: 600; font-size: 14px; }
-QPushButton#primary:hover { background: #f5c266; }
-QPushButton:disabled, QComboBox:disabled, QSpinBox:disabled { color: #6b717c; }
-QCheckBox { spacing: 8px; }
-QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid #5a606b; border-radius: 4px; background: #1a1c21; }
-QCheckBox::indicator:checked { background: #5b8fd6; border-color: #5b8fd6; }
+    background: @field@; border: 1px solid transparent; border-radius: 8px; padding: 4px 8px;
+    selection-background-color: @select@; }
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover { background: @field_hi@; }
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: #6b5a38; }
+QComboBox QAbstractItemView { background: @field@; border: none; padding: 4px;
+    selection-background-color: @select@; outline: none; }
+QPushButton, QToolButton { background: @field@; border: none; border-radius: 8px; padding: 6px 14px; }
+QPushButton:hover, QToolButton:hover { background: @field_hi@; }
+QPushButton:checked { background: @field_hi@; }
+QPushButton#primary { background: @gold@; color: @gold_ink@; font-weight: 600; font-size: 14px;
+    letter-spacing: 0.3px; padding: 10px 18px; }
+QPushButton#primary:hover { background: @gold_hi@; }
+QPushButton:disabled, QComboBox:disabled, QSpinBox:disabled { color: @faint@; }
+QCheckBox { spacing: 9px; }
+QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid @faint@; border-radius: 4px; background: transparent; }
+QCheckBox::indicator:hover { border-color: @muted@; }
+QCheckBox::indicator:checked { background: @gold@; border-color: @gold@; image: url(@CHECK@); }
 QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {
     width: 16px; border: none; background: transparent; }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(@UP@); width: 9px; height: 6px; }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(@DOWN@); width: 9px; height: 6px; }
-QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::drop-down { border: none; width: 22px; }
 QComboBox::down-arrow { image: url(@DOWN@); width: 9px; height: 6px; }
-QSlider::groove:horizontal { height: 4px; background: #343842; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: #5b8fd6; border-radius: 2px; }
-QSlider::handle:horizontal { background: #e8e9ec; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
-QScrollBar:vertical { background: transparent; width: 10px; }
-QScrollBar::handle:vertical { background: #3a3f49; border-radius: 5px; min-height: 30px; }
+QSlider::groove:horizontal { height: 2px; background: @field_hi@; border-radius: 1px; }
+QSlider::sub-page:horizontal { background: @muted@; border-radius: 1px; }
+QSlider::handle:horizontal { background: @text@; width: 12px; height: 12px; margin: -5px 0; border-radius: 6px; }
+QScrollBar:vertical { background: transparent; width: 8px; }
+QScrollBar::handle:vertical { background: @field_hi@; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QToolTip { background: @field@; color: @text@; border: none; padding: 6px; }
 """
 
 
@@ -966,43 +996,53 @@ def apply_theme(app):
     app.setStyle("Fusion")
     from PySide6.QtGui import QPalette
     pal = QPalette()
-    for role, col in ((QPalette.Window, "#17191d"), (QPalette.Base, "#1a1c21"),
-                      (QPalette.AlternateBase, "#22252b"), (QPalette.Text, "#e8e9ec"),
-                      (QPalette.WindowText, "#e8e9ec"), (QPalette.Button, "#2c3038"),
-                      (QPalette.ButtonText, "#e8e9ec"), (QPalette.Highlight, "#3a5f8f"),
-                      (QPalette.HighlightedText, "#ffffff"), (QPalette.ToolTipBase, "#22252b"),
-                      (QPalette.ToolTipText, "#e8e9ec"), (QPalette.PlaceholderText, "#7d8490")):
+    for role, col in ((QPalette.Window, C["bg"]), (QPalette.Base, C["field"]),
+                      (QPalette.AlternateBase, C["panel"]), (QPalette.Text, C["text"]),
+                      (QPalette.WindowText, C["text"]), (QPalette.Button, C["field"]),
+                      (QPalette.ButtonText, C["text"]), (QPalette.Highlight, C["select"]),
+                      (QPalette.HighlightedText, C["text"]), (QPalette.ToolTipBase, C["field"]),
+                      (QPalette.ToolTipText, C["text"]), (QPalette.PlaceholderText, C["faint"])):
         pal.setColor(role, QColor(col))
     app.setPalette(pal)
-    up, down = _arrow_images()
-    app.setStyleSheet(THEME.replace("@UP@", up).replace("@DOWN@", down))
+    sheet = THEME
+    for key, path in _icon_images().items():
+        sheet = sheet.replace(f"@{key}@", path)
+    for key, col in C.items():
+        sheet = sheet.replace(f"@{key}@", col)
+    app.setStyleSheet(sheet)
 
 
-def _arrow_images():
-    """Draw the small spin/combo arrows once and save them as PNGs.
+def _icon_images():
+    """Draw the small arrows and the check mark once and save them as PNGs.
 
-    Style sheets only take arrow images from files, and drawing them here keeps
+    Style sheets only take these images from files, and drawing them here keeps
     the app free of bundled image resources."""
     import tempfile
-    from PySide6.QtGui import QImage, QPolygonF
-    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QImage
     folder = os.path.join(tempfile.gettempdir(), "h3d2fbx-ui")
     os.makedirs(folder, exist_ok=True)
-    paths = []
-    for name, pts in (("up", ((0.5, 5.5), (8.5, 5.5), (4.5, 0.5))),
-                      ("down", ((0.5, 0.5), (8.5, 0.5), (4.5, 5.5)))):
-        img = QImage(18, 12, QImage.Format_ARGB32)
+    paths = {}
+    for name, size, colour, pts, filled in (
+            ("UP", (9, 6), C["muted"], ((0.5, 5.5), (8.5, 5.5), (4.5, 0.5)), True),
+            ("DOWN", (9, 6), C["muted"], ((0.5, 0.5), (8.5, 0.5), (4.5, 5.5)), True),
+            ("CHECK", (14, 14), C["gold_ink"], ((3.5, 7.2), (6.0, 9.7), (10.5, 4.5)), False)):
+        img = QImage(size[0] * 2, size[1] * 2, QImage.Format_ARGB32)
         img.fill(0)
         qp = QPainter(img)
         qp.setRenderHint(QPainter.Antialiasing)
         qp.scale(2, 2)
-        qp.setPen(Qt.NoPen)
-        qp.setBrush(QColor("#aab0ba"))
-        qp.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
+        poly = QPolygonF([QPointF(x, y) for x, y in pts])
+        if filled:
+            qp.setPen(Qt.NoPen)
+            qp.setBrush(QColor(colour))
+            qp.drawPolygon(poly)
+        else:
+            qp.setPen(QPen(QColor(colour), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            qp.drawPolyline(poly)
         qp.end()
-        path = os.path.join(folder, f"arrow_{name}.png")
+        path = os.path.join(folder, f"{name.lower()}.png")
         img.save(path)
-        paths.append(path.replace("\\", "/"))
+        paths[name] = path.replace("\\", "/")
     return paths
 
 
