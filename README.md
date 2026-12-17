@@ -13,8 +13,10 @@ Either build the stand-alone app (see below) or:
 1. Double-click **`Start Converter.command`** (first run installs numpy and
    PySide6 into a local `.venv`; needs `python3`). If macOS blocks it, right-click
    it and choose Open.
-2. Drag `.npy` files onto the drop area. With the defaults, each file is converted
-   right away and the `.fbx` is written next to it (or to the "Save to" folder).
+2. Drag `.npy` files anywhere onto the window. With the defaults, each file is
+   converted right away and the `.fbx` is written next to it (or to the "Save to"
+   folder). The settings sit in the panel on the right; the line under **Export FBX**
+   tells you if you changed something since the last export.
 3. In Unity, drag the FBX into Assets, then go to **Rig, Animation Type: Humanoid,
    Apply**. The bones are named so Unity maps every slot automatically. Then go to
    **Animation**, where you can enable *Loop Time* or *Root Transform* baking as needed.
@@ -47,7 +49,9 @@ facing axis, handedness, unit, frame rate and swapped left/right labels. The
 "facing" from the direction the feet point, and handedness from which side the
 labelled left hip is on. The preview always shows the result in the converter's
 working frame. The figure should stand up, face the green arrow, and have its
-blue (left) limbs on its left.
+blue (left) limbs on its left. The menu next to the time slider switches between
+a simple mannequin (made of capsules sized from the skeleton, no body model) and
+a stick skeleton.
 
 **Rotations.** The 263-vector's 6D rotation block is not used. It only encodes
 swing (it is derived from positions with a shortest-arc solve), so it holds no

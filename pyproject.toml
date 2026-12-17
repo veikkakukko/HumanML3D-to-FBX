@@ -1,6 +1,6 @@
 [project]
 name = "h3d2fbx"
-version = "0.2.1"
+version = "0.3.0"
 license = { text = "MIT" }
 description = "Convert HumanML3D-style motion (.npy) to FBX for Unity Humanoid rigs"
 requires-python = ">=3.9"
