@@ -50,9 +50,18 @@ class Preview(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.on_frame = None
+        self.drop_hint = False
+
+    def set_drop_hint(self, on):
+        self.drop_hint = on
+        self.update()
 
     def set_motion(self, joints, fps):
         self.joints = joints
+        if joints is None:
+            self.timer.stop()
+            self.update()
+            return
         self.fps = fps or 20.0
         self.frame = 0
         self.timer.start(int(1000 / self.fps))
@@ -101,11 +110,23 @@ class Preview(QWidget):
     def paintEvent(self, _):
         qp = QPainter(self)
         qp.setRenderHint(QPainter.Antialiasing)
-        qp.fillRect(self.rect(), QColor(28, 30, 36))
+        qp.fillRect(self.rect(), QColor(17, 19, 22))
         w, h = self.width(), self.height()
+        if self.drop_hint:
+            qp.setPen(QPen(QColor(240, 179, 74), 2, Qt.DashLine))
+            qp.drawRoundedRect(QRectF(self.rect()).adjusted(6, 6, -6, -6), 10, 10)
         if self.joints is None:
-            qp.setPen(QColor(150, 150, 160))
-            qp.drawText(self.rect(), Qt.AlignCenter, "Preview appears here")
+            qp.setPen(QColor(200, 203, 210))
+            f = qp.font()
+            f.setPointSizeF(f.pointSizeF() * 1.35)
+            qp.setFont(f)
+            qp.drawText(self.rect().adjusted(0, -24, 0, -24), Qt.AlignCenter,
+                        "Drop a .npy or .npz motion file anywhere in this window")
+            f.setPointSizeF(f.pointSizeF() / 1.35)
+            qp.setFont(f)
+            qp.setPen(QColor(140, 146, 156))
+            qp.drawText(self.rect().adjusted(0, 24, 0, 24), Qt.AlignCenter,
+                        "HumanML3D joints, 263-dim features or MDM results")
             return
         J = self.joints
         root = J[self.frame, 0] * np.array([1, 0, 1])
@@ -138,9 +159,9 @@ class Preview(QWidget):
         qp.setBrush(QColor(255, 220, 90))
         qp.setPen(Qt.NoPen)
         qp.drawEllipse(QPointF(*pts[15]), 7, 7)
-        qp.setPen(QColor(200, 200, 210))
-        qp.drawText(10, 20, f"frame {self.frame + 1}/{len(J)}   blue = left, red = right")
-        qp.drawText(10, 38, "Character should stand up and face the green arrow at frame 1")
+        qp.setPen(QColor(160, 166, 176))
+        qp.drawText(12, 22, f"Frame {self.frame + 1} of {len(J)}")
+        qp.drawText(12, h - 12, "Blue is the left side. At frame 1 the figure should stand and face the green arrow. Drag to orbit.")
 
 
 
@@ -156,7 +177,7 @@ class MatchStrip(QWidget):
         self.costs = None
         self.start = self.end = 0
         self.on_pick = on_pick
-        self.setToolTip("Match with the loop start: green = good place to end the loop.\n"
+        self.setToolTip("How well each frame matches the loop start: bright green = good place to end.\n"
                         "Click: set end.  Shift-click: set start.")
 
     def set_state(self, costs, start, end):
@@ -175,7 +196,7 @@ class MatchStrip(QWidget):
 
     def paintEvent(self, _):
         qp = QPainter(self)
-        qp.fillRect(self.rect(), QColor(40, 42, 48))
+        qp.fillRect(self.rect(), QColor(34, 37, 43))
         if self.costs is None:
             return
         row = self.costs[self.start]
@@ -183,12 +204,12 @@ class MatchStrip(QWidget):
         lo, hi = 0.0, max(np.percentile(row, 90), 1e-6)
         w = self.width() / n
         for j in range(n):
-            t = float(np.clip((row[j] - lo) / (hi - lo), 0, 1)) ** 0.6
-            col = QColor(int(60 + 190 * t), int(200 - 140 * t), 80)
+            t = 1.0 - float(np.clip((row[j] - lo) / (hi - lo), 0, 1)) ** 0.6   # 1 = good match
+            col = QColor(int(44 + 46 * t), int(48 + 150 * t), int(56 + 64 * t))
             if not (self.start <= j <= self.end):
-                col = col.darker(260)
+                col = col.darker(220)
             qp.fillRect(QRectF(j * w, 0, w + 1, self.height()), col)
-        for f, colr in ((self.start, QColor(255, 255, 255)), (self.end, QColor(255, 215, 0))):
+        for f, colr in ((self.start, QColor(232, 233, 236)), (self.end, QColor(240, 179, 74))):
             qp.setPen(QPen(colr, 3))
             x = self._x(f, n)
             qp.drawLine(QPointF(x, 0), QPointF(x, self.height()))
@@ -210,9 +231,9 @@ class Section(QWidget):
         self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
         self.toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.toggle.setStyleSheet("QToolButton { border: none; font-weight: bold; padding: 3px; text-align: left; }")
+        self.toggle.setObjectName("sectionHead")
         self.body = QFrame()
-        self.body.setFrameShape(QFrame.StyledPanel)
+        self.body.setObjectName("sectionBody")
         self.body.setVisible(expanded)
         self.toggle.toggled.connect(self._toggled)
         lay.addWidget(self.toggle)
@@ -221,52 +242,6 @@ class Section(QWidget):
     def _toggled(self, on):
         self.toggle.setArrowType(Qt.DownArrow if on else Qt.RightArrow)
         self.body.setVisible(on)
-
-# ------------------------------------------------------------ drop zone --
-class DropZone(QFrame):
-    def __init__(self, on_files):
-        super().__init__()
-        self.on_files = on_files
-        self.setAcceptDrops(True)
-        self.setObjectName("drop")
-        self.setMinimumHeight(56)
-        self.setMaximumHeight(72)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 4, 6, 4)
-        self.label = QLabel("Drop .npy / .npz motion files here, or click to browse")
-        self.label.setAlignment(Qt.AlignCenter)
-        f = QFont()
-        f.setPointSize(13)
-        self.label.setFont(f)
-        lay.addWidget(self.label)
-        self._style(False)
-
-    def _style(self, hot):
-        self.setStyleSheet(
-            "#drop { border: 2px dashed %s; border-radius: 10px; background: %s; }"
-            % (("#5aa0ff", "#1f2b3d") if hot else ("#777", "#24262c")))
-
-    def mousePressEvent(self, e):
-        files, _ = QFileDialog.getOpenFileNames(self, "Choose motion files", "",
-                                                "Motion (*.npy *.npz)")
-        if files:
-            self.on_files(files)
-
-    def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
-            e.acceptProposedAction()
-            self._style(True)
-
-    def dragLeaveEvent(self, e):
-        self._style(False)
-
-    def dropEvent(self, e):
-        self._style(False)
-        files = [u.toLocalFile() for u in e.mimeData().urls()]
-        files = [f for f in files if f.lower().endswith((".npy", ".npz"))]
-        if files:
-            self.on_files(files)
-
 
 # --------------------------------------------------------------- worker --
 class _Signals(QObject):
@@ -290,6 +265,8 @@ class _Task(QRunnable):
 # ----------------------------------------------------------- main window --
 def _combo(items, current=None):
     c = QComboBox()
+    c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    c.setMinimumContentsLength(6)
     c.addItems(list(items))
     if current is not None:
         c.setCurrentText(current)
@@ -301,102 +278,201 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"HumanML3D → FBX  ({__version__})")
         self._fit_to_screen()
+        self.setAcceptDrops(True)
         self.pool = QThreadPool.globalInstance()
         self._busy_presets = False
         self.current_path = None
         self.current_src = None
         self.current_canon = None
         self.loop_state = {}
+        self.exported = {}          # (path, sample) -> settings snapshot of the last export
 
         root = QWidget()
+        root.setObjectName("root")
         self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
-        main = QHBoxLayout()
-        outer.addLayout(main, 1)
+        grid = QGridLayout(root)
+        grid.setContentsMargins(16, 12, 16, 12)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(0, 5)
+        grid.setColumnStretch(1, 2)
 
-        # left column: drop + list + preview
-        left = QVBoxLayout()
-        self.drop = DropZone(self.add_files)
-        left.addWidget(self.drop)
+        # title (top left) ------------------------------------------------
+        title = QLabel("HumanML3D → FBX")
+        title.setObjectName("title")
+        grid.addWidget(title, 0, 0)
+
+        # scope (top right): which file and sample the panel edits ---------
+        scope = QHBoxLayout()
+        self.file_combo = QComboBox()
+        self.file_combo.setPlaceholderText("No file yet")
+        self.file_combo.setMinimumContentsLength(14)
+        self.file_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.file_combo.currentIndexChanged.connect(self._combo_picked)
+        add_btn = QPushButton("Add files…")
+        add_btn.clicked.connect(self._browse)
+        self.sample_spin = QSpinBox()
+        self.sample_spin.setPrefix("sample ")
+        self.sample_spin.valueChanged.connect(lambda _: self.refresh_preview())
+        scope.addWidget(self.file_combo, 1)
+        scope.addWidget(self.sample_spin)
+        scope.addWidget(add_btn)
+        grid.addLayout(scope, 0, 1)
+
+        # hidden model of the file list (status text + path per row)
         self.files = QListWidget()
-        self.files.setMaximumHeight(84)
+        self.files.hide()
         self.files.currentItemChanged.connect(self._select_item)
-        left.addWidget(self.files)
+
+        # work (left): the preview and everything that changes it in time --
+        work = QVBoxLayout()
+        work.setSpacing(8)
         self.preview = Preview()
-        left.addWidget(self.preview, 1)
+        work.addWidget(self.preview, 1)
         pr = QHBoxLayout()
         self.play_btn = QPushButton("Pause")
         self.play_btn.setCheckable(True)
+        self.play_btn.setFixedWidth(72)
         self.play_btn.toggled.connect(lambda on: (self.preview.play(not on),
                                                   self.play_btn.setText("Play" if on else "Pause")))
         self.slider = QSlider(Qt.Horizontal)
         self.slider.valueChanged.connect(self._slider_moved)
         self.preview.on_frame = lambda f: (self.slider.blockSignals(True), self.slider.setValue(f),
                                            self.slider.blockSignals(False))
-        self.sample_spin = QSpinBox()
-        self.sample_spin.setPrefix("sample ")
-        self.sample_spin.valueChanged.connect(lambda _: self.refresh_preview())
         pr.addWidget(self.play_btn)
         pr.addWidget(self.slider, 1)
-        pr.addWidget(self.sample_spin)
-        left.addLayout(pr)
+        work.addLayout(pr)
         self.info = QLabel("")
+        self.info.setObjectName("muted")
         self.info.setWordWrap(True)
-        left.addWidget(self.info)
-        lw = QWidget()
-        lw.setLayout(left)
+        work.addWidget(self.info)
+        work.addWidget(self._loop_box())
+        grid.addLayout(work, 1, 0, 2, 1)
 
-        # right column: settings
-        right = QVBoxLayout()
-        right.setContentsMargins(4, 4, 4, 4)
-        right.addWidget(self._loop_box())
-        right.addWidget(self._input_box())
-        right.addWidget(self._output_box())
-        right.addWidget(self._solve_box())
-        right.addStretch(1)
-        rw = QWidget()
-        rw.setLayout(right)
+        # tools (right): contrasting panel with the settings ---------------
+        panel = QFrame()
+        panel.setObjectName("panel")
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(10, 8, 10, 8)
+        pl.setSpacing(6)
+        pl.addWidget(self._input_box())
+        pl.addWidget(self._output_box())
+        pl.addWidget(self._solve_box())
+        pl.addStretch(1)
         scroll = QScrollArea()
+        scroll.setObjectName("panelScroll")
         scroll.setWidgetResizable(True)
-        scroll.setWidget(rw)
-        scroll.setMinimumWidth(400)
+        scroll.setWidget(panel)
+        scroll.setMinimumWidth(360)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.NoFrame)
+        grid.addWidget(scroll, 1, 1)
+        grid.setRowStretch(1, 1)
 
-        split = QSplitter()
-        split.addWidget(lw)
-        split.addWidget(scroll)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        main.addWidget(split)
-        bottom = QHBoxLayout()
-        self.convert_btn = QPushButton("Convert selected")
+        # actions (bottom right): the one main command, its state, the log --
+        actions = QVBoxLayout()
+        actions.setSpacing(6)
+        row = QHBoxLayout()
+        self.convert_btn = QPushButton("Export FBX")
+        self.convert_btn.setObjectName("primary")
+        self.convert_btn.setMinimumHeight(38)
         self.convert_btn.clicked.connect(self.convert_selected)
-        self.convert_all_btn = QPushButton("Convert all")
+        self.convert_all_btn = QPushButton("Export all files")
         self.convert_all_btn.clicked.connect(self.convert_all)
-        self.auto = QCheckBox("Convert immediately on drop")
+        row.addWidget(self.convert_btn, 1)
+        row.addWidget(self.convert_all_btn)
+        actions.addLayout(row)
+        self.state_label = QLabel("Drop a motion file to begin.")
+        self.state_label.setObjectName("state")
+        self.state_label.setWordWrap(True)
+        actions.addWidget(self.state_label)
+        row2 = QHBoxLayout()
+        self.auto = QCheckBox("Export right away on drop")
         self.auto.setChecked(True)
         self.log_toggle = QToolButton()
-        self.log_toggle.setText("Log")
+        self.log_toggle.setText("Show log")
         self.log_toggle.setCheckable(True)
-        self.log_toggle.setChecked(True)
-        bottom.addWidget(self.convert_btn)
-        bottom.addWidget(self.convert_all_btn)
-        bottom.addWidget(self.auto)
-        bottom.addStretch(1)
-        bottom.addWidget(self.log_toggle)
-        outer.addLayout(bottom)
+        row2.addWidget(self.auto, 1)
+        row2.addWidget(self.log_toggle)
+        actions.addLayout(row2)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(500)
-        self.log.setFixedHeight(64)
-        self.log_toggle.toggled.connect(self.log.setVisible)
-        outer.addWidget(self.log)
+        self.log.setFixedHeight(90)
+        self.log.hide()
+        self.log_toggle.toggled.connect(lambda on: (self.log.setVisible(on),
+                                                    self.log_toggle.setText("Hide log" if on else "Show log")))
+        actions.addWidget(self.log)
+        grid.addLayout(actions, 2, 1)
+
         self._apply_in_preset(self.in_preset.currentText())
         self._apply_out_preset(self.out_preset.currentText())
+        for w in (self.in_up, self.in_fwd, self.in_hand, self.in_unit, self.out_up, self.out_face,
+                  self.out_unit, self.out_fps, self.out_euler, self.out_fmt, self.out_root):
+            w.currentTextChanged.connect(lambda *_: self._update_state())
+        for w in (self.in_swap, self.symm, self.upright):
+            w.toggled.connect(lambda *_: self._update_state())
+        for w in (self.in_fps, self.smooth):
+            w.valueChanged.connect(lambda *_: self._update_state())
         self.log_line("Ready. Default settings match HumanML3D data and a Unity Humanoid rig.")
 
+    # ---- drag and drop anywhere in the window
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+            self.preview.set_drop_hint(True)
+
+    def dragLeaveEvent(self, e):
+        self.preview.set_drop_hint(False)
+
+    def dropEvent(self, e):
+        self.preview.set_drop_hint(False)
+        files = [u.toLocalFile() for u in e.mimeData().urls()]
+        files = [f for f in files if f.lower().endswith((".npy", ".npz"))]
+        if files:
+            self.add_files(files)
+        else:
+            self.state_label.setText("Only .npy and .npz files can be converted.")
+
+    def _browse(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose motion files", "", "Motion (*.npy *.npz)")
+        if files:
+            self.add_files(files)
+
+    def _sync_combo(self):
+        self.file_combo.blockSignals(True)
+        cur = self.files.currentRow()
+        self.file_combo.clear()
+        for i in range(self.files.count()):
+            self.file_combo.addItem(self.files.item(i).text())
+        self.file_combo.setCurrentIndex(cur)
+        self.file_combo.blockSignals(False)
+
+    def _combo_picked(self, idx):
+        if 0 <= idx < self.files.count():
+            self.files.setCurrentRow(idx)
+
+    # ---- export state ("draft" vs exported)
+    def _settings_snapshot(self):
+        key = self._loop_key()
+        return (repr(self.input_convention()), repr(self.output_convention()), repr(self.solve_options()),
+                repr(self.loop_for(*key)) if key else "")
+
+    def _update_state(self):
+        key = self._loop_key()
+        if key is None:
+            self.state_label.setText("Drop a motion file to begin.")
+            return
+        done = self.exported.get(key)
+        if done is None:
+            self.state_label.setText("Not exported yet.")
+        elif done[0] != self._settings_snapshot():
+            self.state_label.setText(f"Settings changed since the last export to {os.path.basename(done[1])}.")
+        else:
+            self.state_label.setText(f"Exported to {done[1]}")
+
     def _fit_to_screen(self):
-        self.setMinimumSize(760, 520)
+        self.setMinimumSize(820, 560)
         scr = QApplication.primaryScreen()
         if scr is None:
             self.resize(1200, 800)
@@ -409,7 +485,7 @@ class MainWindow(QMainWindow):
 
     # ---- settings boxes
     def _input_box(self):
-        box = Section("Source convention (how the .npy file is laid out)")
+        box = Section("Source file layout")
         g = QGridLayout(box.body)
         self.in_preset = _combo(list(PRESETS_IN) + ["Custom"])
         self.in_preset.currentTextChanged.connect(self._apply_in_preset)
@@ -422,11 +498,11 @@ class MainWindow(QMainWindow):
         self.in_fps.setRange(1, 1000)
         self.in_fps.setValue(20)
         self.in_fps.setSuffix(" fps")
-        self.detect_btn = QPushButton("Auto-detect from file")
+        self.detect_btn = QPushButton("Auto-detect")
         self.detect_btn.clicked.connect(self.autodetect)
         self.mean_edit, self.std_edit = QLineEdit(), QLineEdit()
         for e, what in ((self.mean_edit, "Mean.npy"), (self.std_edit, "Std.npy")):
-            e.setPlaceholderText(f"{what} (only for normalised 263-dim features)")
+            e.setPlaceholderText(f"{what} (normalised 263-dim only)")
         mean_btn, std_btn = QPushButton("…"), QPushButton("…")
         mean_btn.clicked.connect(lambda: self._pick(self.mean_edit))
         std_btn.clicked.connect(lambda: self._pick(self.std_edit))
@@ -449,7 +525,7 @@ class MainWindow(QMainWindow):
         return box
 
     def _output_box(self):
-        box = Section("FBX output")
+        box = Section("FBX file")
         g = QGridLayout(box.body)
         self.out_preset = _combo(OUT_PRESETS)
         self.out_preset.currentTextChanged.connect(self._apply_out_preset)
@@ -494,7 +570,7 @@ class MainWindow(QMainWindow):
 
     # ---- loop tool
     def _loop_box(self):
-        box = Section("Loop")
+        box = Section("Loop", expanded=True)
         g = QGridLayout(box.body)
         self.loop_on = QCheckBox("Export as a seamless loop")
         self.loop_on.toggled.connect(self._loop_changed)
@@ -611,7 +687,7 @@ class MainWindow(QMainWindow):
             self.loop_info.setText(
                 f"Loop length {(e - s) / fps:.2f} s ({e - s} frames). Before blending, the end "
                 f"pose is {self.loop_pose_err[s, e] * 100:.1f} cm from the start pose and moves "
-                f"{self.loop_vel_err[s, e]:.2f} m/s differently. Green on the strip = good end frames.")
+                f"{self.loop_vel_err[s, e]:.2f} m/s differently. Brighter green on the strip means a better end frame.")
 
     def _loop_changed(self, *_):
         if self._loop_busy:
@@ -623,6 +699,7 @@ class MainWindow(QMainWindow):
                                         end=self.loop_end.value(), blend=self.loop_blend.value())
         self._update_loop_labels()
         self._show_preview()
+        self._update_state()
 
     def loop_for(self, path, sample):
         st = self.loop_state.get((path, sample))
@@ -709,6 +786,7 @@ class MainWindow(QMainWindow):
             self.files.addItem(it)
             new_items.append(it)
         self.files.setCurrentItem(new_items[-1])
+        self._sync_combo()
         if self.auto.isChecked():
             for it in new_items:
                 self._convert_item(it, all_samples=True)
@@ -722,8 +800,14 @@ class MainWindow(QMainWindow):
             self.current_path = path
         except Exception as e:  # noqa: BLE001
             self.current_src = None
+            self.current_canon = None
             self.log_line(f"✗ {os.path.basename(path)}: {e}")
+            self.state_label.setText(f"Can't open {os.path.basename(path)}: {e}")
+            self.preview.set_motion(None, 20)
             return
+        self.file_combo.blockSignals(True)
+        self.file_combo.setCurrentIndex(self.files.currentRow())
+        self.file_combo.blockSignals(False)
         n = len(self.current_src.samples)
         self.sample_spin.blockSignals(True)
         self.sample_spin.setRange(0, n - 1)
@@ -749,6 +833,7 @@ class MainWindow(QMainWindow):
                           f"{len(self.current_src.samples)} sample(s)" + (f"\nText: “{lab}”" if lab else ""))
         self._prepare_loops(canon)
         self._show_preview()
+        self._update_state()
 
     def _show_preview(self):
         canon = self.current_canon
@@ -804,20 +889,27 @@ class MainWindow(QMainWindow):
             self.log_line(f"✗ {os.path.basename(path)}: {e}")
             return
         samples = range(n) if all_samples else [self.sample_spin.value()]
+        snap = self._settings_snapshot()
         for s in samples:
             t = _Task(self._job(path, s, n), item)
-            t.sig.done.connect(self._done)
+            key = (path, s)
+            t.sig.done.connect(lambda it, res, key=key: self._done(it, res, key, snap))
             self.pool.start(t)
 
-    def _done(self, item, result):
+    def _done(self, item, result, key=None, snap=None):
         if isinstance(result, dict):
             item.setText("✓ " + os.path.basename(item.data(Qt.UserRole)))
+            if key is not None:
+                self.exported[key] = (snap, result["output"])
             self.log_line(f"✓ {result['output']}  ({result['frames']} frames @ {result['fps']:g} fps"
                           f"{', loop' if result.get('loop') else ''}, "
                           f"fit error {result['mean_error_cm']:.2f} cm avg / {result['max_error_cm']:.2f} cm max)")
         else:
             item.setText("✗ " + os.path.basename(item.data(Qt.UserRole)))
             self.log_line(f"✗ {item.data(Qt.UserRole)}: {result}")
+            self.state_label.setText("Export failed: " + str(result).splitlines()[0])
+        self._sync_combo()
+        self._update_state()
 
     def convert_selected(self):
         it = self.files.currentItem()
@@ -829,9 +921,94 @@ class MainWindow(QMainWindow):
             self._convert_item(self.files.item(i), all_samples=True)
 
 
+# ------------------------------------------------------------------ theme --
+# Colours come from the preview itself: its charcoal ground, the blue/red
+# limbs and the amber head, which is used once, for the main command.
+THEME = """
+QWidget { color: #e8e9ec; font-size: 13px; }
+QMainWindow, #root { background: #17191d; }
+#title { font-size: 19px; font-weight: 600; letter-spacing: -0.3px; }
+#muted, #state { color: #9aa1ac; }
+#panel { background: #22252b; border-radius: 10px; }
+#panelScroll, #panelScroll > QWidget > QWidget { background: transparent; }
+QFrame#sectionBody { background: transparent; border: none; }
+QToolButton#sectionHead { border: none; color: #e8e9ec; font-weight: 600; padding: 6px 2px; text-align: left; }
+QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {
+    background: #1a1c21; border: 1px solid #343842; border-radius: 6px; padding: 3px 6px;
+    selection-background-color: #3a5f8f; }
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: #5b8fd6; }
+QComboBox QAbstractItemView { background: #1f2227; border: 1px solid #343842; }
+QPushButton, QToolButton { background: #2c3038; border: 1px solid #3a3f49; border-radius: 6px; padding: 5px 12px; }
+QPushButton:hover, QToolButton:hover { background: #343944; }
+QPushButton:checked { background: #343944; }
+QPushButton#primary { background: #f0b34a; color: #1b1a17; border: none; font-weight: 600; font-size: 14px; }
+QPushButton#primary:hover { background: #f5c266; }
+QPushButton:disabled, QComboBox:disabled, QSpinBox:disabled { color: #6b717c; }
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid #5a606b; border-radius: 4px; background: #1a1c21; }
+QCheckBox::indicator:checked { background: #5b8fd6; border-color: #5b8fd6; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {
+    width: 16px; border: none; background: transparent; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(@UP@); width: 9px; height: 6px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(@DOWN@); width: 9px; height: 6px; }
+QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::down-arrow { image: url(@DOWN@); width: 9px; height: 6px; }
+QSlider::groove:horizontal { height: 4px; background: #343842; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #5b8fd6; border-radius: 2px; }
+QSlider::handle:horizontal { background: #e8e9ec; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
+QScrollBar:vertical { background: transparent; width: 10px; }
+QScrollBar::handle:vertical { background: #3a3f49; border-radius: 5px; min-height: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+"""
+
+
+def apply_theme(app):
+    app.setStyle("Fusion")
+    from PySide6.QtGui import QPalette
+    pal = QPalette()
+    for role, col in ((QPalette.Window, "#17191d"), (QPalette.Base, "#1a1c21"),
+                      (QPalette.AlternateBase, "#22252b"), (QPalette.Text, "#e8e9ec"),
+                      (QPalette.WindowText, "#e8e9ec"), (QPalette.Button, "#2c3038"),
+                      (QPalette.ButtonText, "#e8e9ec"), (QPalette.Highlight, "#3a5f8f"),
+                      (QPalette.HighlightedText, "#ffffff"), (QPalette.ToolTipBase, "#22252b"),
+                      (QPalette.ToolTipText, "#e8e9ec"), (QPalette.PlaceholderText, "#7d8490")):
+        pal.setColor(role, QColor(col))
+    app.setPalette(pal)
+    up, down = _arrow_images()
+    app.setStyleSheet(THEME.replace("@UP@", up).replace("@DOWN@", down))
+
+
+def _arrow_images():
+    """Draw the small spin/combo arrows once and save them as PNGs.
+
+    Style sheets only take arrow images from files, and drawing them here keeps
+    the app free of bundled image resources."""
+    import tempfile
+    from PySide6.QtGui import QImage, QPolygonF
+    from PySide6.QtCore import QPointF
+    folder = os.path.join(tempfile.gettempdir(), "h3d2fbx-ui")
+    os.makedirs(folder, exist_ok=True)
+    paths = []
+    for name, pts in (("up", ((0.5, 5.5), (8.5, 5.5), (4.5, 0.5))),
+                      ("down", ((0.5, 0.5), (8.5, 0.5), (4.5, 5.5)))):
+        img = QImage(18, 12, QImage.Format_ARGB32)
+        img.fill(0)
+        qp = QPainter(img)
+        qp.setRenderHint(QPainter.Antialiasing)
+        qp.scale(2, 2)
+        qp.setPen(Qt.NoPen)
+        qp.setBrush(QColor("#aab0ba"))
+        qp.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
+        qp.end()
+        path = os.path.join(folder, f"arrow_{name}.png")
+        img.save(path)
+        paths.append(path.replace("\\", "/"))
+    return paths
+
+
 def main():
     app = QApplication(sys.argv)
-    app.setStyle("Fusion")
+    apply_theme(app)
     w = MainWindow()
     w.show()
     for p in sys.argv[1:]:
