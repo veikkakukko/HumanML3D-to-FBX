@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QMainWindow, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QComboBox, QCheckBox, QDoubleSpinBox, QPushButton, QFileDialog, QListWidget,
     QListWidgetItem, QGroupBox, QPlainTextEdit, QSlider, QSplitter, QSpinBox, QLineEdit,
-    QFrame, QSizePolicy, QScrollArea)
+    QFrame, QSizePolicy, QScrollArea, QToolButton)
 
 from . import __version__
 from .conventions import (InputConvention, OutputConvention, PRESETS_IN, AXES, UNITS,
@@ -40,7 +40,7 @@ class Preview(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(360, 320)
+        self.setMinimumSize(300, 200)
         self.joints = None
         self.frame = 0
         self.yaw = np.radians(35)
@@ -193,6 +193,35 @@ class MatchStrip(QWidget):
             x = self._x(f, n)
             qp.drawLine(QPointF(x, 0), QPointF(x, self.height()))
 
+
+# ------------------------------------------------------ collapsible box --
+class Section(QWidget):
+    """A titled panel that collapses to its header when clicked."""
+
+    def __init__(self, title, expanded=True):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.toggle = QToolButton()
+        self.toggle.setText(title)
+        self.toggle.setCheckable(True)
+        self.toggle.setChecked(expanded)
+        self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        self.toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.toggle.setStyleSheet("QToolButton { border: none; font-weight: bold; padding: 3px; text-align: left; }")
+        self.body = QFrame()
+        self.body.setFrameShape(QFrame.StyledPanel)
+        self.body.setVisible(expanded)
+        self.toggle.toggled.connect(self._toggled)
+        lay.addWidget(self.toggle)
+        lay.addWidget(self.body)
+
+    def _toggled(self, on):
+        self.toggle.setArrowType(Qt.DownArrow if on else Qt.RightArrow)
+        self.body.setVisible(on)
+
 # ------------------------------------------------------------ drop zone --
 class DropZone(QFrame):
     def __init__(self, on_files):
@@ -200,12 +229,14 @@ class DropZone(QFrame):
         self.on_files = on_files
         self.setAcceptDrops(True)
         self.setObjectName("drop")
-        self.setMinimumHeight(110)
+        self.setMinimumHeight(56)
+        self.setMaximumHeight(72)
         lay = QVBoxLayout(self)
-        self.label = QLabel("Drop .npy / .npz motion files here\nor click to browse")
+        lay.setContentsMargins(6, 4, 6, 4)
+        self.label = QLabel("Drop .npy / .npz motion files here, or click to browse")
         self.label.setAlignment(Qt.AlignCenter)
         f = QFont()
-        f.setPointSize(14)
+        f.setPointSize(13)
         self.label.setFont(f)
         lay.addWidget(self.label)
         self._style(False)
@@ -269,7 +300,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"HumanML3D → FBX  ({__version__})")
-        self.resize(1240, 940)
+        self._fit_to_screen()
         self.pool = QThreadPool.globalInstance()
         self._busy_presets = False
         self.current_path = None
@@ -288,7 +319,7 @@ class MainWindow(QMainWindow):
         self.drop = DropZone(self.add_files)
         left.addWidget(self.drop)
         self.files = QListWidget()
-        self.files.setMaximumHeight(140)
+        self.files.setMaximumHeight(84)
         self.files.currentItemChanged.connect(self._select_item)
         left.addWidget(self.files)
         self.preview = Preview()
@@ -312,12 +343,13 @@ class MainWindow(QMainWindow):
         self.info = QLabel("")
         self.info.setWordWrap(True)
         left.addWidget(self.info)
-        left.addWidget(self._loop_box())
         lw = QWidget()
         lw.setLayout(left)
 
         # right column: settings
         right = QVBoxLayout()
+        right.setContentsMargins(4, 4, 4, 4)
+        right.addWidget(self._loop_box())
         right.addWidget(self._input_box())
         right.addWidget(self._output_box())
         right.addWidget(self._solve_box())
@@ -327,7 +359,8 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(rw)
-        scroll.setMinimumWidth(420)
+        scroll.setMinimumWidth(400)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         split = QSplitter()
         split.addWidget(lw)
@@ -342,26 +375,42 @@ class MainWindow(QMainWindow):
         self.convert_all_btn.clicked.connect(self.convert_all)
         self.auto = QCheckBox("Convert immediately on drop")
         self.auto.setChecked(True)
-        col = QVBoxLayout()
-        col.addWidget(self.convert_btn)
-        col.addWidget(self.convert_all_btn)
-        col.addWidget(self.auto)
-        col.addStretch(1)
-        bottom.addLayout(col)
+        self.log_toggle = QToolButton()
+        self.log_toggle.setText("Log")
+        self.log_toggle.setCheckable(True)
+        self.log_toggle.setChecked(True)
+        bottom.addWidget(self.convert_btn)
+        bottom.addWidget(self.convert_all_btn)
+        bottom.addWidget(self.auto)
+        bottom.addStretch(1)
+        bottom.addWidget(self.log_toggle)
+        outer.addLayout(bottom)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(500)
-        self.log.setFixedHeight(96)
-        bottom.addWidget(self.log, 1)
-        outer.addLayout(bottom)
+        self.log.setFixedHeight(64)
+        self.log_toggle.toggled.connect(self.log.setVisible)
+        outer.addWidget(self.log)
         self._apply_in_preset(self.in_preset.currentText())
         self._apply_out_preset(self.out_preset.currentText())
         self.log_line("Ready. Default settings match HumanML3D data and a Unity Humanoid rig.")
 
+    def _fit_to_screen(self):
+        self.setMinimumSize(760, 520)
+        scr = QApplication.primaryScreen()
+        if scr is None:
+            self.resize(1200, 800)
+            return
+        g = scr.availableGeometry()
+        w = min(1240, int(g.width() * 0.95))
+        h = min(900, int(g.height() * 0.92))
+        self.resize(w, h)
+        self.move(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2)
+
     # ---- settings boxes
     def _input_box(self):
-        box = QGroupBox("Source convention (how the .npy file is laid out)")
-        g = QGridLayout(box)
+        box = Section("Source convention (how the .npy file is laid out)")
+        g = QGridLayout(box.body)
         self.in_preset = _combo(list(PRESETS_IN) + ["Custom"])
         self.in_preset.currentTextChanged.connect(self._apply_in_preset)
         self.in_up = _combo(AXES, "+Y")
@@ -400,8 +449,8 @@ class MainWindow(QMainWindow):
         return box
 
     def _output_box(self):
-        box = QGroupBox("FBX output")
-        g = QGridLayout(box)
+        box = Section("FBX output")
+        g = QGridLayout(box.body)
         self.out_preset = _combo(OUT_PRESETS)
         self.out_preset.currentTextChanged.connect(self._apply_out_preset)
         self.out_up = _combo(["Y", "Z"], "Y")
@@ -429,8 +478,8 @@ class MainWindow(QMainWindow):
         return box
 
     def _solve_box(self):
-        box = QGroupBox("Fitting")
-        g = QGridLayout(box)
+        box = Section("Fitting", expanded=False)
+        g = QGridLayout(box.body)
         self.smooth = QDoubleSpinBox()
         self.smooth.setRange(0, 10)
         self.smooth.setSingleStep(0.5)
@@ -445,8 +494,8 @@ class MainWindow(QMainWindow):
 
     # ---- loop tool
     def _loop_box(self):
-        box = QGroupBox("Loop")
-        g = QGridLayout(box)
+        box = Section("Loop")
+        g = QGridLayout(box.body)
         self.loop_on = QCheckBox("Export as a seamless loop")
         self.loop_on.toggled.connect(self._loop_changed)
         self.loop_pick = QComboBox()
