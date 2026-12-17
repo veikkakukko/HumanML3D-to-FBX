@@ -1,4 +1,4 @@
-# h3d2fbx: HumanML3D motion to Unity-ready FBX
+# HumanML3D motion to Unity-ready FBX
 
 Drop a HumanML3D-style `.npy` file into the window and get an `.fbx` with a
 22-bone skeleton and baked animation, ready to set as a **Humanoid** rig in
